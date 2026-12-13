@@ -1,0 +1,125 @@
+"""Everything that talks to docker. One world = one container + one volume."""
+
+import docker
+from docker.errors import APIError, DockerException, NotFound
+
+from app.config import settings
+
+SECOND = 1_000_000_000  # docker wants healthcheck times in nanoseconds
+
+
+class ServerError(Exception):
+    pass
+
+
+def get_client():
+    try:
+        return docker.from_env()
+    except DockerException as e:
+        raise ServerError("can't reach docker, is docker desktop running?") from e
+
+
+def container_name(world):
+    return f"craft-{world.id}"
+
+
+def volume_name(world):
+    return f"craft-{world.id}-data"
+
+
+def find_container(client, world):
+    try:
+        return client.containers.get(container_name(world))
+    except NotFound:
+        return None
+
+
+def create_container(client, world):
+    return client.containers.create(
+        settings.image,
+        name=container_name(world),
+        environment={
+            "EULA": "TRUE",
+            "VERSION": world.version,
+            "MODE": world.mode,
+            "DIFFICULTY": world.difficulty,
+            "MOTD": world.name,
+            "MEMORY": f"{world.memory_mb}M",
+        },
+        ports={"25565/tcp": (settings.game_host, world.port)},
+        # the world lives in the volume, so deleting the container doesn't delete the world
+        volumes={volume_name(world): {"bind": "/data", "mode": "rw"}},
+        # java uses more than just its heap, so leave some room on top
+        mem_limit=f"{world.memory_mb + 1024}m",
+        healthcheck={
+            "test": ["CMD-SHELL", "mc-health"],
+            "interval": 5 * SECOND,
+            "timeout": 5 * SECOND,
+            "start_period": 180 * SECOND,
+            "retries": 5,
+        },
+        labels={"craft-servers": "true"},
+    )
+
+
+def start(world):
+    if not settings.eula:
+        raise ServerError("set EULA=true in backend/.env first (read it at minecraft.net/eula)")
+
+    client = get_client()
+    try:
+        container = find_container(client, world) or create_container(client, world)
+        container.start()
+    except APIError as e:
+        raise ServerError(f"docker couldn't start the server: {e.explanation}") from e
+
+
+def stop(world):
+    client = get_client()
+    try:
+        container = find_container(client, world)
+        if container:
+            # minecraft saves the world when it gets asked to stop, so give it time
+            container.stop(timeout=60)
+    except APIError as e:
+        raise ServerError(f"docker couldn't stop the server: {e.explanation}") from e
+
+
+def delete(world):
+    """Removes the server AND the world files. No undo."""
+    client = get_client()
+    try:
+        container = find_container(client, world)
+        if container:
+            container.stop(timeout=60)
+            container.remove()
+        try:
+            client.volumes.get(volume_name(world)).remove()
+        except NotFound:
+            pass  # never started, so it never got a volume
+    except APIError as e:
+        raise ServerError(f"docker couldn't delete the server: {e.explanation}") from e
+
+
+def status_from_state(state):
+    """Turns docker's state dict into one word for the website."""
+    if state["Status"] == "running":
+        health = state.get("Health", {}).get("Status", "starting")
+        return {"healthy": "online", "unhealthy": "not responding"}.get(health, "starting")
+    if state["Status"] == "restarting":
+        return "starting"
+    # 143 is what you get from a normal stop signal, so it's not a crash
+    if state["Status"] == "exited" and state["ExitCode"] not in (0, 143):
+        return "crashed"
+    return "offline"
+
+
+def get_status(world):
+    client = get_client()
+    try:
+        container = find_container(client, world)
+    except APIError as e:
+        raise ServerError(f"docker error: {e.explanation}") from e
+    if container is None:
+        return "offline"
+    return status_from_state(container.attrs["State"])
