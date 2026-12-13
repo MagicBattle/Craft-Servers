@@ -39,7 +39,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const listWorlds = () => call<World[]>('GET', '/worlds')
+export const getWorld = (id: number) => call<World>('GET', `/worlds/${id}`)
 export const createWorld = (world: NewWorld) => call<World>('POST', '/worlds', world)
 export const startWorld = (id: number) => call<World>('POST', `/worlds/${id}/start`)
 export const stopWorld = (id: number) => call<World>('POST', `/worlds/${id}/stop`)
+export const sendCommand = (id: number, command: string) =>
+  call<{ output: string }>('POST', `/worlds/${id}/command`, { command })
 export const deleteWorld = (id: number) => call<void>('DELETE', `/worlds/${id}`)

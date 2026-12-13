@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { deleteWorld, startWorld, stopWorld, type World } from './api'
+import AddressButton from './AddressButton'
 import Landscape from './Landscape'
 
 interface Props {
@@ -10,7 +11,6 @@ interface Props {
 export default function WorldCard({ world, onChange }: Props) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [copied, setCopied] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
   const canStart = world.status === 'offline' || world.status === 'crashed'
@@ -29,16 +29,6 @@ export default function WorldCard({ world, onChange }: Props) {
     }
   }
 
-  async function copyAddress() {
-    try {
-      await navigator.clipboard.writeText(world.address)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      setError("Couldn't copy it, you'll have to type the address in")
-    }
-  }
-
   return (
     <article className="card">
       <div className="scene">
@@ -49,16 +39,13 @@ export default function WorldCard({ world, onChange }: Props) {
       </div>
 
       <div className="card-body">
-        <h2>{world.name}</h2>
+        <h2><a href={`#/worlds/${world.id}`}>{world.name}</a></h2>
         <p className="details">
           {world.mode}, {world.difficulty}, {world.version}
         </p>
 
         {world.status === 'online' ? (
-          <button className="address" onClick={copyAddress} title="Copy address">
-            <code>{world.address}</code>
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
+          <AddressButton address={world.address} />
         ) : (
           <p className="hint">
             {world.status === 'starting' && 'Loading the world, this takes about a minute.'}
