@@ -1,0 +1,26 @@
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.config import settings
+
+
+class WorldCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9 _'-]+$")
+    version: str = Field(default=settings.default_version, pattern=r"^\d+\.\d+(\.\d+)?$")
+    mode: Literal["survival", "creative", "adventure"] = "survival"
+    difficulty: Literal["peaceful", "easy", "normal", "hard"] = "normal"
+    memory_mb: int = Field(default=2048, ge=1024, le=8192)
+
+
+class WorldOut(BaseModel):
+    id: int
+    name: str
+    version: str
+    mode: str
+    difficulty: str
+    memory_mb: int
+    address: str
+    status: str
