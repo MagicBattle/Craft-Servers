@@ -1,15 +1,16 @@
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.websockets import WebSocketState
 
-from app import servers
+from app import live, servers
 from app.config import settings
 from app.db import Base, World, engine, get_db
-from app.schemas import WorldCreate, WorldOut
+from app.schemas import Command, CommandOut, WorldCreate, WorldOut
 
 
 @asynccontextmanager
@@ -110,3 +111,30 @@ def delete_world(world: World = Depends(get_world), db: Session = Depends(get_db
     servers.delete(world)
     db.delete(world)
     db.commit()
+
+
+@app.post("/api/worlds/{world_id}/command", response_model=CommandOut)
+def send_command(data: Command, world: World = Depends(get_world)):
+    # in the game you type /time set day, the console wants it without the slash
+    return CommandOut(output=servers.run_command(world, data.command.removeprefix("/")))
+
+
+@app.websocket("/api/worlds/{world_id}/live")
+async def live_world(ws: WebSocket, world_id: int, db: Session = Depends(get_db)):
+    if not live.from_our_site(ws):
+        await ws.close()  # closing before accept sends back a plain 403
+        return
+    world = db.get(World, world_id)
+    db.close()  # this can stay open for hours, so don't hold on to the database
+    await ws.accept()
+    if world is None:
+        await ws.close(4404, "world not found")
+        return
+    try:
+        await live.stream_world(ws, world)
+        if ws.client_state is WebSocketState.CONNECTED:
+            await ws.close()  # the server stopped, the page is still there
+    except servers.ServerError as e:
+        await ws.close(1011, str(e)[:100])
+    except WebSocketDisconnect:
+        pass  # they closed the page

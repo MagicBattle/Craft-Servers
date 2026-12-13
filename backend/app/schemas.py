@@ -24,3 +24,14 @@ class WorldOut(BaseModel):
     memory_mb: int
     address: str
     status: str
+
+
+class Command(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    # one line only, no control characters, and not just a slash
+    command: str = Field(min_length=1, max_length=256, pattern=r"^/?[^/\x00-\x1f\x7f][^\x00-\x1f\x7f]*$")
+
+
+class CommandOut(BaseModel):
+    output: str

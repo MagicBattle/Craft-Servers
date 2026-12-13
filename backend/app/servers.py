@@ -3,6 +3,7 @@
 import docker
 from docker.errors import APIError, DockerException, NotFound
 
+from app import logs
 from app.config import settings
 
 SECOND = 1_000_000_000  # docker wants healthcheck times in nanoseconds
@@ -12,9 +13,9 @@ class ServerError(Exception):
     pass
 
 
-def get_client():
+def get_client(**options):
     try:
-        return docker.from_env()
+        return docker.from_env(**options)
     except DockerException as e:
         raise ServerError("can't reach docker, is docker desktop running?") from e
 
@@ -123,3 +124,56 @@ def get_status(world):
     if container is None:
         return "offline"
     return status_from_state(container.attrs["State"])
+
+
+def open_logs(world):
+    """The last 300 lines, then new ones as they happen. None if it never started."""
+    # no timeout, because a server with nobody on can go a long time without logging
+    client = get_client(timeout=None)
+    try:
+        container = find_container(client, world)
+        if container is None:
+            return None
+        return container.logs(stream=True, follow=True, tail=300, timestamps=True)
+    except APIError as e:
+        raise ServerError(f"docker couldn't read the log: {e.explanation}") from e
+
+
+def close_logs(stream):
+    stream.close()
+
+
+def split_lines(chunks):
+    """Docker sends chunks of bytes, and a chunk can be half a line or a few lines."""
+    rest = b""
+    for chunk in chunks:
+        *lines, rest = (rest + chunk).split(b"\n")
+        for line in lines:
+            yield line.decode("utf-8", errors="replace")
+    if rest:
+        yield rest.decode("utf-8", errors="replace")
+
+
+def run_command(world, command):
+    """Runs a minecraft command and returns what the server answered."""
+    client = get_client()
+    try:
+        container = find_container(client, world)
+        if container is None or container.status != "running":
+            raise ServerError("the server isn't running")
+        # a list and not a string, so no shell ever sees what was typed.
+        # the -- stops a command like "--host" from being read as an option
+        result = container.exec_run(["rcon-cli", "--", command])
+    except APIError as e:
+        raise ServerError(f"docker couldn't run the command: {e.explanation}") from e
+    if result.exit_code != 0:
+        raise ServerError("the server isn't taking commands right now")
+    return logs.clean(result.output.decode("utf-8", errors="replace"))
+
+
+def get_players(world):
+    """Names of everyone online, or None if the server didn't answer."""
+    try:
+        return logs.parse_players(run_command(world, "list"))
+    except ServerError:
+        return None
