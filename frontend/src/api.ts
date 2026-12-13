@@ -1,0 +1,45 @@
+export type Status = 'offline' | 'starting' | 'online' | 'not responding' | 'crashed'
+
+export interface World {
+  id: number
+  name: string
+  version: string
+  mode: string
+  difficulty: string
+  memory_mb: number
+  address: string
+  status: Status
+}
+
+export interface NewWorld {
+  name: string
+  version: string
+  mode: string
+  difficulty: string
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let resp: Response
+  try {
+    resp = await fetch(`/api${path}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new Error("Can't reach the backend. Is it running?")
+  }
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => null)
+    // validation errors come back as a list, everything else is just a string
+    const detail = Array.isArray(data?.detail) ? data.detail[0].msg : data?.detail
+    throw new Error(detail ?? "Can't reach the backend. Is it running?")
+  }
+  return resp.status === 204 ? (undefined as T) : resp.json()
+}
+
+export const listWorlds = () => call<World[]>('GET', '/worlds')
+export const createWorld = (world: NewWorld) => call<World>('POST', '/worlds', world)
+export const startWorld = (id: number) => call<World>('POST', `/worlds/${id}/start`)
+export const stopWorld = (id: number) => call<World>('POST', `/worlds/${id}/stop`)
+export const deleteWorld = (id: number) => call<void>('DELETE', `/worlds/${id}`)
