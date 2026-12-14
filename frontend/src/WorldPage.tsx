@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getWorld, startWorld, stopWorld, type World } from './api'
 import AddressButton from './AddressButton'
+import Backups from './Backups'
 import Console from './Console'
 import Landscape from './Landscape'
 import { useFollow } from './useFollow'
@@ -10,6 +11,8 @@ export default function WorldPage({ id }: { id: number }) {
   const [world, setWorld] = useState<World | null>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  // on its own, because the refresh every 3 seconds clears the other one
+  const [actionError, setActionError] = useState('')
 
   const refresh = useCallback(async () => {
     try {
@@ -33,15 +36,22 @@ export default function WorldPage({ id }: { id: number }) {
   const followChat = useFollow<HTMLUListElement>()
   const chat = lines.filter((line) => line.type !== 'log')
 
-  async function run(text: string, action: () => Promise<World>) {
-    setBusy(text)
+  async function run(label: string, action: () => Promise<unknown>) {
+    setBusy(label)
     try {
-      setWorld(await action())
-      setError('')
-    } catch (e) {
-      setError((e as Error).message)
+      await action()
     } finally {
+      await refresh()
       setBusy('')
+    }
+  }
+
+  async function startOrStop(label: string, action: () => Promise<World>) {
+    setActionError('')
+    try {
+      await run(label, action)
+    } catch (e) {
+      setActionError((e as Error).message)
     }
   }
 
@@ -49,6 +59,7 @@ export default function WorldPage({ id }: { id: number }) {
     <main>
       <a className="back" href="#/">All worlds</a>
       {error && <p className="error banner" role="alert">{error}</p>}
+      {actionError && <p className="error banner" role="alert">{actionError}</p>}
 
       {world && (
         <>
@@ -67,12 +78,12 @@ export default function WorldPage({ id }: { id: number }) {
             <div className="actions">
               {online && <AddressButton address={world.address} />}
               {running ? (
-                <button disabled={!!busy} onClick={() => run('stopping', () => stopWorld(id))}>Stop</button>
+                <button disabled={!!busy} onClick={() => startOrStop('stopping', () => stopWorld(id))}>Stop</button>
               ) : (
                 <button
                   className="primary"
                   disabled={!!busy}
-                  onClick={() => run('starting', () => startWorld(id))}
+                  onClick={() => startOrStop('starting', () => startWorld(id))}
                 >
                   Start
                 </button>
@@ -107,6 +118,7 @@ export default function WorldPage({ id }: { id: number }) {
             </section>
 
             <Console worldId={id} lines={lines} online={online} />
+            <Backups worldId={id} status={status} busy={!!busy} run={run} />
           </div>
         </>
       )}

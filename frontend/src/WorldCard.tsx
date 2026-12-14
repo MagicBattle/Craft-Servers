@@ -59,7 +59,7 @@ export default function WorldCard({ world, onChange }: Props) {
 
         {confirming ? (
           <div className="confirm">
-            <p>Delete {world.name} and everything built in it? You can't undo this.</p>
+            <p>Delete {world.name}, everything built in it and its backups? You can't undo this.</p>
             <div className="actions">
               <button
                 className="danger"

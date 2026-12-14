@@ -11,6 +11,13 @@ export interface World {
   status: Status
 }
 
+export interface Backup {
+  name: string
+  kind: string
+  created_at: string
+  size_bytes: number
+}
+
 export interface NewWorld {
   name: string
   version: string
@@ -45,4 +52,8 @@ export const startWorld = (id: number) => call<World>('POST', `/worlds/${id}/sta
 export const stopWorld = (id: number) => call<World>('POST', `/worlds/${id}/stop`)
 export const sendCommand = (id: number, command: string) =>
   call<{ output: string }>('POST', `/worlds/${id}/command`, { command })
+export const listBackups = (id: number) => call<Backup[]>('GET', `/worlds/${id}/backups`)
+export const makeBackup = (id: number) => call<Backup[]>('POST', `/worlds/${id}/backups`)
+export const restoreBackup = (id: number, name: string) =>
+  call<Backup[]>('POST', `/worlds/${id}/backups/${name}/restore`)
 export const deleteWorld = (id: number) => call<void>('DELETE', `/worlds/${id}`)
