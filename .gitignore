@@ -4,6 +4,7 @@ __pycache__/
 node_modules/
 dist/
 *.db
+backups/
 *.tsbuildinfo
 .env
 .vscode/

@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.websockets import WebSocketState
 
-from app import live, servers
+from app import backups, live, servers
 from app.config import settings
 from app.db import Base, World, engine, get_db
-from app.schemas import Command, CommandOut, WorldCreate, WorldOut
+from app.schemas import BackupOut, Command, CommandOut, WorldCreate, WorldOut
 
 
 @asynccontextmanager
@@ -35,6 +35,11 @@ async def block_other_sites(request: Request, call_next):
 @app.exception_handler(servers.ServerError)
 def docker_problem(request: Request, exc: servers.ServerError):
     return JSONResponse({"detail": str(exc)}, status_code=503)
+
+
+@app.exception_handler(backups.Conflict)
+def not_right_now(request: Request, exc: backups.Conflict):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
 def get_world(world_id: int, db: Session = Depends(get_db)):
@@ -95,22 +100,48 @@ def read_world(world: World = Depends(get_world)):
 
 @app.post("/api/worlds/{world_id}/start", response_model=WorldOut)
 def start_world(world: World = Depends(get_world)):
-    servers.start(world)
+    with backups.only_job(world):
+        servers.start(world)
     return to_out(world)
 
 
 @app.post("/api/worlds/{world_id}/stop", response_model=WorldOut)
 def stop_world(world: World = Depends(get_world)):
-    servers.stop(world)
+    with backups.only_job(world):
+        backups.stop(world)
     return to_out(world)
 
 
 @app.delete("/api/worlds/{world_id}", status_code=204)
 def delete_world(world: World = Depends(get_world), db: Session = Depends(get_db)):
     # docker first. if that fails the world stays in the list so you can try again
-    servers.delete(world)
-    db.delete(world)
-    db.commit()
+    with backups.only_job(world):
+        servers.delete(world)
+        backups.delete_all(world)
+        db.delete(world)
+        db.commit()
+
+
+@app.get("/api/worlds/{world_id}/backups", response_model=list[BackupOut])
+def list_backups(world: World = Depends(get_world)):
+    return backups.list_backups(world)
+
+
+@app.post("/api/worlds/{world_id}/backups", response_model=list[BackupOut], status_code=201)
+def make_backup(world: World = Depends(get_world)):
+    with backups.only_job(world):
+        backups.backup(world)
+    return backups.list_backups(world)
+
+
+@app.post("/api/worlds/{world_id}/backups/{name}/restore", response_model=list[BackupOut])
+def restore_backup(name: str, world: World = Depends(get_world)):
+    # only names from the list, so nobody can send a path to some other file
+    if name not in [b["name"] for b in backups.list_backups(world)]:
+        raise HTTPException(404, "backup not found")
+    with backups.only_job(world):
+        backups.restore(world, name)
+    return backups.list_backups(world)
 
 
 @app.post("/api/worlds/{world_id}/command", response_model=CommandOut)

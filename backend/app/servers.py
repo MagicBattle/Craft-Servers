@@ -2,6 +2,7 @@
 
 import docker
 from docker.errors import APIError, DockerException, NotFound
+from requests.exceptions import RequestException
 
 from app import logs
 from app.config import settings
@@ -10,6 +11,10 @@ SECOND = 1_000_000_000  # docker wants healthcheck times in nanoseconds
 
 
 class ServerError(Exception):
+    pass
+
+
+class NoWorldFiles(ServerError):
     pass
 
 
@@ -152,6 +157,64 @@ def split_lines(chunks):
             yield line.decode("utf-8", errors="replace")
     if rest:
         yield rest.decode("utf-8", errors="replace")
+
+
+def read_world_files(world):
+    """The world folder as a tar, in chunks. Works if the server is running or not."""
+    client = get_client()
+    try:
+        container = find_container(client, world)
+        if container is None:
+            raise NoWorldFiles("there's nothing to back up, start the world first")
+        chunks, _ = container.get_archive("/data/world")
+        yield from chunks
+    except NotFound as e:
+        raise NoWorldFiles("there's nothing to back up, start the world first") from e
+    except (APIError, RequestException) as e:
+        raise ServerError("docker couldn't read the world files") from e
+
+
+# the new world is completely there before the old one moves. if something goes wrong
+# before that (like a full disk) set -e stops the script and the old world is still in place
+SWAP_WORLD = """
+set -e
+cd /data
+rm -rf world-new world-old
+cp -a /tmp/world world-new
+chown -R --reference=/data world-new
+if [ -e world ]; then mv world world-old; fi
+mv world-new world || { mv world-old world; exit 1; }
+rm -rf world-old
+"""
+
+
+def replace_world_files(world, archive):
+    """Swaps the world folder for the one in the archive. The server has to be stopped."""
+    client = get_client(timeout=600)
+    name = f"{container_name(world)}-restore"
+    try:
+        try:
+            client.containers.get(name).remove(force=True)  # left over if the api died last time
+        except NotFound:
+            pass
+        # you can't run anything in a stopped container, so a small one does the work
+        helper = client.containers.create(
+            settings.image,
+            name=name,
+            entrypoint=["sh", "-c", SWAP_WORLD],
+            volumes={volume_name(world): {"bind": "/data", "mode": "rw"}},
+            network_mode="none",
+        )
+        try:
+            helper.put_archive("/tmp", archive)
+            helper.start()
+            failed = helper.wait()["StatusCode"] != 0
+        finally:
+            helper.remove(force=True)
+    except (APIError, RequestException) as e:
+        raise ServerError("docker couldn't restore the world") from e
+    if failed:
+        raise ServerError("couldn't restore the world")
 
 
 def run_command(world, command):

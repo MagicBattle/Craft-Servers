@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -24,6 +25,13 @@ class WorldOut(BaseModel):
     memory_mb: int
     address: str
     status: str
+
+
+class BackupOut(BaseModel):
+    name: str
+    kind: str
+    created_at: datetime
+    size_bytes: int
 
 
 class Command(BaseModel):

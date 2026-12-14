@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     game_host: str = "127.0.0.1"
     image: str = "itzg/minecraft-server:latest"
     database_url: str = "sqlite:///craft.db"
+    backup_dir: str = "backups"
 
     default_version: str = "26.3"
     first_port: int = 25565
