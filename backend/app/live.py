@@ -79,10 +79,12 @@ async def stream_world(ws: WebSocket, world):
     finally:
         for task in (lines, players, gone):
             task.cancel()
-        results = await asyncio.gather(lines, players, gone, return_exceptions=True)
-        await asyncio.to_thread(servers.close_logs, stream)
+        # its own thread, because an await here can get cancelled too (like when the api
+        # shuts down) and then the log would never be closed
+        threading.Thread(target=servers.close_logs, args=(stream,), daemon=True).start()
+        await asyncio.wait([lines, players, gone])
 
-    for result in results:
-        expected = (asyncio.CancelledError, WebSocketDisconnect)
-        if isinstance(result, BaseException) and not isinstance(result, expected):
-            raise result
+    for task in (lines, players, gone):
+        error = None if task.cancelled() else task.exception()
+        if error and not isinstance(error, WebSocketDisconnect):
+            raise error

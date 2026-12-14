@@ -1,9 +1,10 @@
+import asyncio
 import threading
 
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-from app import servers
+from app import live, servers
 from conftest import make
 
 OURS = {"origin": "http://testserver"}
@@ -56,7 +57,32 @@ def test_sends_lines_and_players(client, world, monkeypatch):
             players = message.get("players", players)
     assert [e["type"] for e in lines] == ["join", "chat"]
     assert players == ["Steve"]
-    assert log.closed.is_set()  # leaving the page has to let go of docker
+    assert log.closed.wait(2)  # leaving the page has to let go of docker
+
+
+def test_lets_go_of_docker_when_cancelled(monkeypatch):
+    # this is what happens to open pages when the api shuts down
+    log = FakeLog("<Steve> hi")
+    use_log(monkeypatch, log)
+
+    class FakeSocket:
+        async def send_json(self, data):
+            pass
+
+        async def receive_text(self):
+            await asyncio.sleep(60)
+
+    async def cancel_it():
+        task = asyncio.create_task(live.stream_world(FakeSocket(), None))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()  # again, while it's cleaning up
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(cancel_it())
+    assert log.closed.wait(2)
 
 
 def test_closes_when_the_server_stops(client, world, monkeypatch):
