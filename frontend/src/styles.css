@@ -137,6 +137,7 @@ button.quiet { border-color: transparent; color: var(--muted); }
 .log .error, .log .fatal { color: #ff9a8a; }
 .console form { display: flex; gap: 8px; margin-top: 12px; }
 .console input { flex: 1; min-width: 0; min-height: 42px; padding: 8px 10px; background: var(--ground); border: 2px solid var(--line); }
+.console .error[role=alert] { margin-top: 10px; }
 .answer { margin-top: 10px; color: var(--muted); overflow-wrap: anywhere; }
 
 .error { color: var(--red); }

@@ -3,6 +3,7 @@ import { getWorld, startWorld, stopWorld, type World } from './api'
 import AddressButton from './AddressButton'
 import Console from './Console'
 import Landscape from './Landscape'
+import { useFollow } from './useFollow'
 import { useLive } from './useLive'
 
 export default function WorldPage({ id }: { id: number }) {
@@ -29,6 +30,7 @@ export default function WorldPage({ id }: { id: number }) {
   const online = status === 'online'
   const running = status !== 'offline' && status !== 'crashed'
   const { lines, players } = useLive(id, running)
+  const followChat = useFollow<HTMLUListElement>()
   const chat = lines.filter((line) => line.type !== 'log')
 
   async function run(text: string, action: () => Promise<World>) {
@@ -94,7 +96,7 @@ export default function WorldPage({ id }: { id: number }) {
             <section className="panel">
               <h2>Chat</h2>
               {chat.length === 0 && <p className="hint">No chat yet.</p>}
-              <ul className="chat">
+              <ul className="chat" {...followChat} tabIndex={0} aria-label="Chat messages">
                 {chat.slice(-50).map((line, i) => (
                   <li key={i} className={line.type}>
                     {line.type === 'chat' && <strong>{line.player ?? 'Server'}: </strong>}

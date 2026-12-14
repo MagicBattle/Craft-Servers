@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { sendCommand } from './api'
+import { useFollow } from './useFollow'
 import type { LogLine } from './useLive'
 
 interface Props {
@@ -13,21 +14,11 @@ export default function Console({ worldId, lines, online }: Props) {
   const [answer, setAnswer] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
-  const log = useRef<HTMLDivElement>(null)
-  const atBottom = useRef(true)
-
-  // follow new lines, unless they scrolled up to read something
-  useEffect(() => {
-    if (log.current && atBottom.current) log.current.scrollTop = log.current.scrollHeight
-  }, [lines])
-
-  function onScroll() {
-    const el = log.current!
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-  }
+  const follow = useFollow<HTMLDivElement>()
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (['', '/'].includes(command.trim())) return // nothing typed yet
     setSending(true)
     setError('')
     setAnswer('')
@@ -46,7 +37,7 @@ export default function Console({ worldId, lines, online }: Props) {
     <section className="panel console">
       <h2>Console</h2>
       {/* react escapes all of this, so names and chat can't put html on the page */}
-      <div className="log" ref={log} onScroll={onScroll} tabIndex={0} aria-label="Server log">
+      <div className="log" {...follow} tabIndex={0} aria-label="Server log">
         {lines.length === 0 && <p>Nothing here until the world has been started.</p>}
         {lines.map((line, i) => (
           <p key={i} className={line.level.toLowerCase()}>
