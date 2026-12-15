@@ -6,6 +6,7 @@
   --line: #c6cfc1;
   --green: #3d7a35;
   --red: #a8382c;
+  --chart: #3d7a35;
   --pixel: 'Pixelify Sans', monospace;
   color-scheme: light;
   font-family: 'Outfit Variable', sans-serif;
@@ -22,6 +23,7 @@
     --line: #3a4643;
     --green: #3d7a35;
     --red: #ff9a8a;
+    --chart: #7ccf63;
     color-scheme: dark;
   }
 }
@@ -129,7 +131,7 @@ button.quiet { border-color: transparent; color: var(--muted); }
 .chat li { padding: 3px 0; overflow-wrap: anywhere; }
 .chat .join, .chat .leave { color: var(--muted); }
 .chat .death { color: var(--red); }
-.console, .backups { grid-column: 1 / -1; }
+.console, .backups, .health { grid-column: 1 / -1; }
 .log { height: 340px; overflow-y: auto; padding: 12px; background: #141a19; color: #dfe5ee; font: 0.85rem/1.5 ui-monospace, Consolas, monospace; }
 .log p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .log time { color: #8d9a93; }
@@ -149,6 +151,19 @@ button.quiet { border-color: transparent; color: var(--muted); }
 .backups .confirm { margin-top: 12px; }
 .backups .actions { flex-wrap: wrap; }
 
+.graphs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 16px; }
+.graph { margin: 0; min-width: 0; }
+.graph figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; color: var(--muted); }
+.graph strong { color: var(--ink); font-weight: 600; }
+.graph small { color: var(--muted); font-weight: 400; }
+.graph svg { display: block; width: 100%; height: 90px; overflow: visible; touch-action: pan-y; }
+.graph polyline { fill: none; stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.graph .dot { stroke: var(--chart); stroke-width: 5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.graph .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.graph .cursor { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.graph-scale { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--muted); font-size: 0.8rem; }
+.health .readings { margin-top: 12px; }
+
 .error { color: var(--red); }
 .banner { margin-bottom: 24px; padding: 12px 16px; border: 2px solid currentColor; }
 .empty { color: var(--muted); font-size: 1.1rem; }
@@ -156,7 +171,7 @@ button.quiet { border-color: transparent; color: var(--muted); }
 @media (max-width: 560px) {
   main { padding-top: 28px; }
   h1 { font-size: 2rem; }
-  .new-world, .world-grid { grid-template-columns: 1fr; }
+  .new-world, .world-grid, .graphs { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

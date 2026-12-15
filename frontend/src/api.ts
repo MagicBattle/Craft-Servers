@@ -18,6 +18,20 @@ export interface Backup {
   size_bytes: number
 }
 
+export interface Sample {
+  taken_at: string
+  cpu_percent: number
+  memory_mb: number
+  players: number | null // null means the server didn't answer
+}
+
+export interface Health {
+  auto_stop_minutes: number
+  stops_in_seconds: number | null
+  memory_limit_mb: number
+  samples: Sample[]
+}
+
 export interface NewWorld {
   name: string
   version: string
@@ -56,4 +70,5 @@ export const listBackups = (id: number) => call<Backup[]>('GET', `/worlds/${id}/
 export const makeBackup = (id: number) => call<Backup[]>('POST', `/worlds/${id}/backups`)
 export const restoreBackup = (id: number, name: string) =>
   call<Backup[]>('POST', `/worlds/${id}/backups/${name}/restore`)
+export const getHealth = (id: number) => call<Health>('GET', `/worlds/${id}/health`)
 export const deleteWorld = (id: number) => call<void>('DELETE', `/worlds/${id}`)
