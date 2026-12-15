@@ -27,6 +27,20 @@ class World(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
 
 
+class Sample(Base):
+    """How busy a running world was at one moment. Only the last hour is kept."""
+
+    __tablename__ = "samples"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    world_id: Mapped[int] = mapped_column(index=True)
+    taken_at: Mapped[datetime] = mapped_column(index=True)
+    cpu_percent: Mapped[float]
+    memory_mb: Mapped[float]
+    # None when the server didn't answer, which isn't the same as 0 players
+    players: Mapped[int | None]
+
+
 def get_db():
     with Session(engine) as db:
         yield db

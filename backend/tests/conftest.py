@@ -39,12 +39,17 @@ def running(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def client(running):
+def engine():
     # in memory database. StaticPool keeps it on one connection so it doesn't disappear
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
     Base.metadata.create_all(engine)
+    return engine
+
+
+@pytest.fixture
+def client(running, engine):
 
     def test_db():
         with Session(engine) as db:

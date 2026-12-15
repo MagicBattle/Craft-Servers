@@ -34,6 +34,21 @@ class BackupOut(BaseModel):
     size_bytes: int
 
 
+class SampleOut(BaseModel):
+    taken_at: datetime
+    cpu_percent: float
+    memory_mb: float
+    players: int | None
+
+
+class HealthOut(BaseModel):
+    auto_stop_minutes: int
+    # only set while it's online with nobody on
+    stops_in_seconds: int | None
+    memory_limit_mb: int
+    samples: list[SampleOut]
+
+
 class Command(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 

@@ -1,22 +1,27 @@
+import asyncio
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.websockets import WebSocketState
 
-from app import backups, live, servers
+from app import backups, health, live, servers
 from app.config import settings
-from app.db import Base, World, engine, get_db
-from app.schemas import BackupOut, Command, CommandOut, WorldCreate, WorldOut
+from app.db import Base, Sample, World, engine, get_db
+from app.schemas import BackupOut, Command, CommandOut, HealthOut, SampleOut, WorldCreate, WorldOut
 
 
 @asynccontextmanager
 async def lifespan(app):
     Base.metadata.create_all(engine)
+    watcher = asyncio.create_task(health.watch_worlds())
     yield
+    watcher.cancel()
 
 
 app = FastAPI(title="craft servers", lifespan=lifespan)
@@ -118,6 +123,8 @@ def delete_world(world: World = Depends(get_world), db: Session = Depends(get_db
     with backups.only_job(world):
         servers.delete(world)
         backups.delete_all(world)
+        health.timer.forget(world.id)
+        db.execute(delete(Sample).where(Sample.world_id == world.id))
         db.delete(world)
         db.commit()
 
@@ -142,6 +149,30 @@ def restore_backup(name: str, world: World = Depends(get_world)):
     with backups.only_job(world):
         backups.restore(world, name)
     return backups.list_backups(world)
+
+
+@app.get("/api/worlds/{world_id}/health", response_model=HealthOut)
+def world_health(world: World = Depends(get_world), db: Session = Depends(get_db)):
+    since = datetime.now(timezone.utc) - health.KEEP
+    samples = db.scalars(
+        select(Sample).where(Sample.world_id == world.id, Sample.taken_at >= since).order_by(Sample.taken_at)
+    )
+    return HealthOut(
+        auto_stop_minutes=settings.auto_stop_minutes,
+        stops_in_seconds=health.timer.stops_in(world.id, time.monotonic()),
+        # the same limit docker has, so the graph shows how close it is to running out
+        memory_limit_mb=servers.memory_limit_mb(world),
+        samples=[
+            SampleOut(
+                # sqlite forgets the time zone, and these were saved in utc
+                taken_at=s.taken_at.replace(tzinfo=timezone.utc),
+                cpu_percent=s.cpu_percent,
+                memory_mb=s.memory_mb,
+                players=s.players,
+            )
+            for s in samples
+        ],
+    )
 
 
 @app.post("/api/worlds/{world_id}/command", response_model=CommandOut)

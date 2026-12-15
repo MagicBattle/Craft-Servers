@@ -40,6 +40,11 @@ def find_container(client, world):
         return None
 
 
+def memory_limit_mb(world):
+    # java uses more than just its heap, so leave some room on top
+    return world.memory_mb + 1024
+
+
 def create_container(client, world):
     return client.containers.create(
         settings.image,
@@ -55,8 +60,7 @@ def create_container(client, world):
         ports={"25565/tcp": (settings.game_host, world.port)},
         # the world lives in the volume, so deleting the container doesn't delete the world
         volumes={volume_name(world): {"bind": "/data", "mode": "rw"}},
-        # java uses more than just its heap, so leave some room on top
-        mem_limit=f"{world.memory_mb + 1024}m",
+        mem_limit=f"{memory_limit_mb(world)}m",
         healthcheck={
             "test": ["CMD-SHELL", "mc-health"],
             "interval": 5 * SECOND,
@@ -239,4 +243,36 @@ def get_players(world):
     try:
         return logs.parse_players(run_command(world, "list"))
     except ServerError:
+        return None
+
+
+def usage_from_stats(stats):
+    """Turns docker's stats into (cpu percent, memory in MB), worked out the same way as `docker stats`."""
+    cpu, before = stats["cpu_stats"], stats["precpu_stats"]
+    # docker gives running totals, so compare them to the ones from a moment earlier
+    used = cpu["cpu_usage"]["total_usage"] - before["cpu_usage"].get("total_usage", 0)
+    total = cpu.get("system_cpu_usage", 0) - before.get("system_cpu_usage", 0)
+    cores = cpu.get("online_cpus", 1)
+    # 100 means one whole core, so a busy server on 4 cores can show up to 400.
+    # with no earlier reading it would be an average since the server started, so skip it
+    has_before = "system_cpu_usage" in before
+    cpu_percent = used / total * cores * 100 if has_before and used > 0 and total > 0 else 0.0
+
+    memory = stats["memory_stats"]
+    # the page cache counts as used, but linux hands it back as soon as something needs it
+    cache = memory.get("stats", {}).get("inactive_file", 0)
+    memory_mb = (memory.get("usage", 0) - cache) / 1024 / 1024
+    return round(cpu_percent, 1), round(max(memory_mb, 0), 1)
+
+
+def get_usage(world):
+    """(cpu percent, memory MB) for a running world, or None if docker couldn't say."""
+    client = get_client()
+    try:
+        container = find_container(client, world)
+        if container is None or container.status != "running":
+            return None
+        # this waits about a second, so docker has two readings to compare
+        return usage_from_stats(container.stats(stream=False))
+    except (APIError, KeyError, RequestException):
         return None
