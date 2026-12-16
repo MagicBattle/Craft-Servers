@@ -32,6 +32,11 @@ export interface Health {
   samples: Sample[]
 }
 
+export interface Account {
+  setup_needed: boolean
+  username: string | null // null when this browser isn't logged in
+}
+
 export interface NewWorld {
   name: string
   version: string
@@ -49,6 +54,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     })
   } catch {
     throw new Error("Can't reach the backend. Is it running?")
+  }
+  // the login ran out or someone logged out in another tab. App listens for this
+  // and shows the login page. a wrong password on the login page is a 401 too, so not that one
+  if (resp.status === 401 && path !== '/login') {
+    window.dispatchEvent(new Event('logged-out'))
   }
   if (!resp.ok) {
     const data = await resp.json().catch(() => null)
@@ -72,3 +82,9 @@ export const restoreBackup = (id: number, name: string) =>
   call<Backup[]>('POST', `/worlds/${id}/backups/${name}/restore`)
 export const getHealth = (id: number) => call<Health>('GET', `/worlds/${id}/health`)
 export const deleteWorld = (id: number) => call<void>('DELETE', `/worlds/${id}`)
+export const getAccount = () => call<Account>('GET', '/account')
+export const setUp = (username: string, password: string) =>
+  call<Account>('POST', '/setup', { username, password })
+export const logIn = (username: string, password: string) =>
+  call<Account>('POST', '/login', { username, password })
+export const logOut = () => call<void>('POST', '/logout')

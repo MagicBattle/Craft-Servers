@@ -3,7 +3,12 @@ import { listWorlds, type World } from './api'
 import NewWorldForm from './NewWorldForm'
 import WorldCard from './WorldCard'
 
-export default function WorldList() {
+interface Props {
+  username: string
+  onLogOut: () => void
+}
+
+export default function WorldList({ username, onLogOut }: Props) {
   const [worlds, setWorlds] = useState<World[] | null>(null)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
@@ -35,9 +40,12 @@ export default function WorldList() {
             <p>{online} of {worlds.length} online</p>
           )}
         </div>
-        {!creating && (
-          <button className="primary" onClick={() => setCreating(true)}>New world</button>
-        )}
+        <div className="actions">
+          <button className="quiet" onClick={onLogOut} title={`Logged in as ${username}`}>Log out</button>
+          {!creating && (
+            <button className="primary" onClick={() => setCreating(true)}>New world</button>
+          )}
+        </div>
       </header>
 
       {error && <p className="error banner" role="alert">{error}</p>}

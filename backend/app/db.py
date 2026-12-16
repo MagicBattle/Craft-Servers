@@ -41,6 +41,26 @@ class Sample(Base):
     players: Mapped[int | None]
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(unique=True)
+    # never the password itself, see auth.hash_password
+    password_hash: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc))
+
+
+class Login(Base):
+    """One logged in browser. The cookie holds a random token and this holds its hash."""
+
+    __tablename__ = "logins"
+
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    expires_at: Mapped[datetime]
+
+
 def get_db():
     with Session(engine) as db:
         yield db

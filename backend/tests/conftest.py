@@ -7,10 +7,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app import servers
+from app import auth, servers
 from app.config import settings
 from app.db import Base, get_db
 from app.main import app
+
+OWNER = {"username": "steve", "password": "diamond-pickaxe"}
 
 
 def tar_of(files):
@@ -49,15 +51,24 @@ def engine():
 
 
 @pytest.fixture
-def client(running, engine):
+def stranger(running, engine, monkeypatch):
+    """A browser that isn't logged in."""
 
     def test_db():
         with Session(engine) as db:
             yield db
 
+    monkeypatch.setattr(auth, "limit", auth.LoginLimit())  # wrong tries from other tests don't count
     app.dependency_overrides[get_db] = test_db
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(stranger):
+    """A browser that made the first account, so it's logged in."""
+    assert stranger.post("/api/setup", json=OWNER).status_code == 201
+    return stranger
 
 
 def make(client, name="my world", **extra):

@@ -1,19 +1,31 @@
 import asyncio
+import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.websockets import WebSocketState
 
-from app import backups, health, live, servers
+from app import auth, backups, health, live, servers
 from app.config import settings
-from app.db import Base, Sample, World, engine, get_db
-from app.schemas import BackupOut, Command, CommandOut, HealthOut, SampleOut, WorldCreate, WorldOut
+from app.db import Base, Sample, User, World, engine, get_db
+from app.schemas import (
+    AccountOut,
+    BackupOut,
+    Command,
+    CommandOut,
+    HealthOut,
+    LoginIn,
+    NewAccount,
+    SampleOut,
+    WorldCreate,
+    WorldOut,
+)
 
 
 @asynccontextmanager
@@ -27,11 +39,15 @@ async def lifespan(app):
 app = FastAPI(title="craft servers", lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
+# everything added to this router needs a login, the websocket too. it gets added to
+# the app at the very bottom. only health, setup, login and logout are left out
+api = APIRouter(dependencies=[Depends(auth.current_user)])
+
 
 @app.middleware("http")
 async def block_other_sites(request: Request, call_next):
-    # there's no login yet, so don't let some random website the browser has open
-    # send requests here. the browser sets this header and pages can't fake it
+    # the login cookie is SameSite so other websites can't use it, but this is an extra
+    # wall in case. the browser sets this header and pages can't fake it
     if request.headers.get("sec-fetch-site") == "cross-site":
         return JSONResponse({"detail": "cross site requests aren't allowed"}, status_code=403)
     return await call_next(request)
@@ -75,16 +91,82 @@ def next_free_port(db):
     return port
 
 
+@app.get("/api/health")
+def is_up():
+    return {"ok": True}
+
+
+def account(db, user):
+    no_accounts_yet = db.scalar(select(User.id).limit(1)) is None
+    return AccountOut(setup_needed=no_accounts_yet, username=user.username if user else None)
+
+
+def log_in(response, db, user):
+    response.set_cookie(
+        auth.COOKIE,
+        auth.start_login(db, user),
+        max_age=int(auth.STAY_LOGGED_IN.total_seconds()),
+        httponly=True,  # page scripts can't read it, so a bad script can't steal it
+        samesite="strict",  # the browser only sends it on requests from this site
+        # no secure=True because the site runs on plain http on this computer
+    )
+
+
+@app.get("/api/account", response_model=AccountOut)
+def who_am_i(request: Request, db: Session = Depends(get_db)):
+    return account(db, auth.user_from_cookie(request, db))
+
+
+# two requests at the same moment could both see no accounts and both make one
+first_account = threading.Lock()
+
+
+@app.post("/api/setup", response_model=AccountOut, status_code=201)
+def setup(data: NewAccount, response: Response, db: Session = Depends(get_db)):
+    with first_account:
+        if not account(db, None).setup_needed:
+            raise HTTPException(409, "there's already an account, log in instead")
+        user = User(username=data.username, password_hash=auth.hash_password(data.password))
+        db.add(user)
+        db.commit()
+    log_in(response, db, user)
+    return account(db, user)
+
+
+@app.post("/api/login", response_model=AccountOut)
+def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    who = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    if auth.limit.blocked(who, now):
+        raise HTTPException(429, "too many wrong tries, wait a few minutes")
+    user = auth.find_user(db, data.username, data.password)
+    if user is None:
+        auth.limit.failed(who, now)
+        # same message either way, so it doesn't tell you which usernames exist
+        raise HTTPException(401, "wrong username or password")
+    auth.limit.clear(who)
+    log_in(response, db, user)
+    return account(db, user)
+
+
+@app.post("/api/logout", status_code=204)
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    token = request.cookies.get(auth.COOKIE)
+    if token:
+        auth.end_login(db, token)  # so the old cookie stops working even if someone copied it
+    response.delete_cookie(auth.COOKIE, httponly=True, samesite="strict")
+
+
 # these are normal "def" and not "async def" on purpose. docker calls are slow and
 # fastapi runs normal functions in a thread, so one slow stop doesn't freeze the site
 
 
-@app.get("/api/worlds", response_model=list[WorldOut])
+@api.get("/api/worlds", response_model=list[WorldOut])
 def list_worlds(db: Session = Depends(get_db)):
     return [to_out(w) for w in db.scalars(select(World).order_by(World.id))]
 
 
-@app.post("/api/worlds", response_model=WorldOut, status_code=201)
+@api.post("/api/worlds", response_model=WorldOut, status_code=201)
 def create_world(data: WorldCreate, db: Session = Depends(get_db)):
     names = [n.lower() for n in db.scalars(select(World.name))]
     if data.name.lower() in names:
@@ -98,26 +180,26 @@ def create_world(data: WorldCreate, db: Session = Depends(get_db)):
     return to_out(world)
 
 
-@app.get("/api/worlds/{world_id}", response_model=WorldOut)
+@api.get("/api/worlds/{world_id}", response_model=WorldOut)
 def read_world(world: World = Depends(get_world)):
     return to_out(world)
 
 
-@app.post("/api/worlds/{world_id}/start", response_model=WorldOut)
+@api.post("/api/worlds/{world_id}/start", response_model=WorldOut)
 def start_world(world: World = Depends(get_world)):
     with backups.only_job(world):
         servers.start(world)
     return to_out(world)
 
 
-@app.post("/api/worlds/{world_id}/stop", response_model=WorldOut)
+@api.post("/api/worlds/{world_id}/stop", response_model=WorldOut)
 def stop_world(world: World = Depends(get_world)):
     with backups.only_job(world):
         backups.stop(world)
     return to_out(world)
 
 
-@app.delete("/api/worlds/{world_id}", status_code=204)
+@api.delete("/api/worlds/{world_id}", status_code=204)
 def delete_world(world: World = Depends(get_world), db: Session = Depends(get_db)):
     # docker first. if that fails the world stays in the list so you can try again
     with backups.only_job(world):
@@ -129,19 +211,19 @@ def delete_world(world: World = Depends(get_world), db: Session = Depends(get_db
         db.commit()
 
 
-@app.get("/api/worlds/{world_id}/backups", response_model=list[BackupOut])
+@api.get("/api/worlds/{world_id}/backups", response_model=list[BackupOut])
 def list_backups(world: World = Depends(get_world)):
     return backups.list_backups(world)
 
 
-@app.post("/api/worlds/{world_id}/backups", response_model=list[BackupOut], status_code=201)
+@api.post("/api/worlds/{world_id}/backups", response_model=list[BackupOut], status_code=201)
 def make_backup(world: World = Depends(get_world)):
     with backups.only_job(world):
         backups.backup(world)
     return backups.list_backups(world)
 
 
-@app.post("/api/worlds/{world_id}/backups/{name}/restore", response_model=list[BackupOut])
+@api.post("/api/worlds/{world_id}/backups/{name}/restore", response_model=list[BackupOut])
 def restore_backup(name: str, world: World = Depends(get_world)):
     # only names from the list, so nobody can send a path to some other file
     if name not in [b["name"] for b in backups.list_backups(world)]:
@@ -151,7 +233,7 @@ def restore_backup(name: str, world: World = Depends(get_world)):
     return backups.list_backups(world)
 
 
-@app.get("/api/worlds/{world_id}/health", response_model=HealthOut)
+@api.get("/api/worlds/{world_id}/health", response_model=HealthOut)
 def world_health(world: World = Depends(get_world), db: Session = Depends(get_db)):
     since = datetime.now(timezone.utc) - health.KEEP
     samples = db.scalars(
@@ -175,13 +257,13 @@ def world_health(world: World = Depends(get_world), db: Session = Depends(get_db
     )
 
 
-@app.post("/api/worlds/{world_id}/command", response_model=CommandOut)
+@api.post("/api/worlds/{world_id}/command", response_model=CommandOut)
 def send_command(data: Command, world: World = Depends(get_world)):
     # in the game you type /time set day, the console wants it without the slash
     return CommandOut(output=servers.run_command(world, data.command.removeprefix("/")))
 
 
-@app.websocket("/api/worlds/{world_id}/live")
+@api.websocket("/api/worlds/{world_id}/live")
 async def live_world(ws: WebSocket, world_id: int, db: Session = Depends(get_db)):
     if not live.from_our_site(ws):
         await ws.close()  # closing before accept sends back a plain 403
@@ -200,3 +282,7 @@ async def live_world(ws: WebSocket, world_id: int, db: Session = Depends(get_db)
         await ws.close(1011, str(e)[:100])
     except WebSocketDisconnect:
         pass  # they closed the page
+
+
+# last, so every route above is already on the router when it gets copied into the app
+app.include_router(api)

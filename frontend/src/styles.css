@@ -164,6 +164,12 @@ button.quiet { border-color: transparent; color: var(--muted); }
 .graph-scale { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--muted); font-size: 0.8rem; }
 .health .readings { margin-top: 12px; }
 
+.login { max-width: 440px; }
+.login .hint { margin: 8px 0 24px; }
+.login .new-world { grid-template-columns: 1fr; }
+.new-world small { color: var(--muted); }
+header .actions { margin-top: 0; }
+
 .error { color: var(--red); }
 .banner { margin-bottom: 24px; padding: 12px 16px; border: 2px solid currentColor; }
 .empty { color: var(--muted); font-size: 1.1rem; }
