@@ -169,6 +169,7 @@ button.quiet { border-color: transparent; color: var(--muted); }
 .login .new-world { grid-template-columns: 1fr; }
 .new-world small { color: var(--muted); }
 header .actions { margin-top: 0; }
+header button { white-space: nowrap; }
 
 .error { color: var(--red); }
 .banner { margin-bottom: 24px; padding: 12px 16px; border: 2px solid currentColor; }
@@ -178,6 +179,8 @@ header .actions { margin-top: 0; }
   main { padding-top: 28px; }
   h1 { font-size: 2rem; }
   .new-world, .world-grid, .graphs { grid-template-columns: 1fr; }
+  /* with log out next to new world there's no room, so the buttons go under the title */
+  header { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
