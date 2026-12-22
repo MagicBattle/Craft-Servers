@@ -86,6 +86,8 @@ export default function WorldCard({ world, onChange }: Props) {
                 Stop
               </button>
             )}
+            {/* chat, players, console and backups are on the world's own page */}
+            <a className="button" href={`#/worlds/${world.id}`} aria-label={`Open ${world.name}`}>Open</a>
             <button className="quiet" disabled={!!busy} onClick={() => setConfirming(true)}>
               Delete
             </button>

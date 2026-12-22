@@ -47,6 +47,17 @@ button {
   border: 2px solid var(--line);
   cursor: pointer;
 }
+/* a link that looks like the buttons next to it */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 8px 18px;
+  color: inherit;
+  text-decoration: none;
+  border: 2px solid var(--line);
+}
+a.button:hover { border-color: var(--ink); }
 button:hover:not(:disabled) { border-color: var(--ink); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--green); border-color: var(--green); color: #fff; }
