@@ -1,5 +1,8 @@
 """Everything that talks to docker. One world = one container + one volume."""
 
+import re
+import time
+
 import docker
 from docker.errors import APIError, DockerException, NotFound
 from requests.exceptions import RequestException
@@ -76,6 +79,7 @@ def start(world):
     if not settings.eula:
         raise ServerError("set EULA=true in backend/.env first (read it at minecraft.net/eula)")
 
+    close_tunnel(world)  # could be left over from a crash. sharing always gets turned on by hand
     client = get_client()
     try:
         container = find_container(client, world) or create_container(client, world)
@@ -85,6 +89,7 @@ def start(world):
 
 
 def stop(world):
+    close_tunnel(world)
     client = get_client()
     try:
         container = find_container(client, world)
@@ -97,6 +102,7 @@ def stop(world):
 
 def delete(world):
     """Removes the server AND the world files. No undo."""
+    close_tunnel(world)
     client = get_client()
     try:
         container = find_container(client, world)
@@ -136,14 +142,16 @@ def get_status(world):
 
 
 def open_logs(world):
-    """The last 300 lines, then new ones as they happen. None if it never started."""
+    """The last 5000 lines, then new ones as they happen. None if it never started."""
     # no timeout, because a server with nobody on can go a long time without logging
     client = get_client(timeout=None)
     try:
         container = find_container(client, world)
         if container is None:
             return None
-        return container.logs(stream=True, follow=True, tail=300, timestamps=True)
+        # most of these are from our own checks and get skipped, so ask for a lot of them.
+        # with only a few hundred, old chat was gone after about half an hour
+        return container.logs(stream=True, follow=True, tail=5000, timestamps=True)
     except APIError as e:
         raise ServerError(f"docker couldn't read the log: {e.explanation}") from e
 
@@ -244,6 +252,92 @@ def get_players(world):
         return logs.parse_players(run_command(world, "list"))
     except ServerError:
         return None
+
+
+# pinggy prints this once it's connected
+TUNNEL_ADDRESS = re.compile(r"tcp://(\S+:\d+)")
+
+# -R means "whatever comes in on your side, send it to localhost:25565 on mine".
+# nobody can type an answer in there, so it can't ask anything (BatchMode)
+TUNNEL_COMMAND = [
+    "ssh", "-T", "-p", "443",
+    "-o", "BatchMode=yes",
+    "-o", "ExitOnForwardFailure=yes",
+    "-o", "ServerAliveInterval=30",
+    # it's a new container every time, so there's no saved key to compare with.
+    # minecraft encrypts what it sends by itself
+    "-o", "StrictHostKeyChecking=accept-new",
+    "-o", "UserKnownHostsFile=/dev/null",
+    "-R", "0:localhost:25565",
+    f"tcp@{settings.tunnel_server}",
+]  # fmt: skip
+
+
+def find_tunnel(client, world):
+    try:
+        return client.containers.get(f"{container_name(world)}-tunnel")
+    except NotFound:
+        return None
+
+
+def address_from_log(output):
+    match = TUNNEL_ADDRESS.search(logs.COLORS.sub("", output.decode("utf-8", errors="replace")))
+    return match[1] if match else None
+
+
+def tunnel_address(world):
+    """The public address, or None if the world isn't shared."""
+    client = get_client()
+    try:
+        tunnel = find_tunnel(client, world)
+        if tunnel is None or tunnel.status != "running":
+            return None
+        return address_from_log(tunnel.logs())
+    except APIError as e:
+        raise ServerError(f"docker error: {e.explanation}") from e
+
+
+def open_tunnel(world):
+    """Starts ssh next to the world and returns the public address."""
+    close_tunnel(world)
+    client = get_client()
+    try:
+        # it uses the world container's network, where "localhost" is only that one
+        # minecraft server. so it can't reach anything else on this computer
+        client.containers.run(
+            settings.tunnel_image,
+            entrypoint=TUNNEL_COMMAND,
+            user="nobody",
+            name=f"{container_name(world)}-tunnel",
+            network_mode=f"container:{container_name(world)}",
+            mem_limit="64m",
+            cap_drop=["ALL"],
+            read_only=True,
+            labels={"craft-servers": "true"},
+            detach=True,
+        )
+    except (APIError, DockerException) as e:
+        close_tunnel(world)
+        raise ServerError("docker couldn't start the tunnel") from e
+
+    for _ in range(20):
+        if address := tunnel_address(world):
+            return address
+        time.sleep(0.5)
+    close_tunnel(world)
+    raise ServerError(f"couldn't connect to {settings.tunnel_server}, it might be down")
+
+
+def close_tunnel(world):
+    client = get_client()
+    try:
+        tunnel = find_tunnel(client, world)
+        if tunnel:
+            tunnel.remove(force=True)
+    except NotFound:
+        pass  # something else just removed it
+    except APIError as e:
+        raise ServerError(f"docker couldn't stop sharing: {e.explanation}") from e
 
 
 def usage_from_stats(stats):

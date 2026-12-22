@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.websockets import WebSocketState
 
-from app import auth, backups, health, live, servers
+from app import auth, backups, health, live, servers, sharing
 from app.config import settings
 from app.db import Base, Sample, User, World, engine, get_db
 from app.schemas import (
@@ -22,7 +22,9 @@ from app.schemas import (
     HealthOut,
     LoginIn,
     NewAccount,
+    PlayerIn,
     SampleOut,
+    ShareOut,
     WorldCreate,
     WorldOut,
 )
@@ -261,6 +263,47 @@ def world_health(world: World = Depends(get_world), db: Session = Depends(get_db
 def send_command(data: Command, world: World = Depends(get_world)):
     # in the game you type /time set day, the console wants it without the slash
     return CommandOut(output=servers.run_command(world, data.command.removeprefix("/")))
+
+
+def share_out(world):
+    online = servers.get_status(world) == "online"
+    return ShareOut(
+        address=servers.tunnel_address(world),
+        players=sharing.get_whitelist(world) if online else None,
+    )
+
+
+@api.get("/api/worlds/{world_id}/share", response_model=ShareOut)
+def read_share(world: World = Depends(get_world)):
+    return share_out(world)
+
+
+@api.post("/api/worlds/{world_id}/share", response_model=ShareOut)
+def start_sharing(world: World = Depends(get_world)):
+    with backups.only_job(world):
+        sharing.share(world)
+    return share_out(world)
+
+
+@api.delete("/api/worlds/{world_id}/share", response_model=ShareOut)
+def stop_sharing(world: World = Depends(get_world)):
+    with backups.only_job(world):
+        servers.close_tunnel(world)
+    return share_out(world)
+
+
+@api.post("/api/worlds/{world_id}/share/players", response_model=ShareOut)
+def let_player_in(data: PlayerIn, world: World = Depends(get_world)):
+    sharing.add_player(world, data.name)
+    return share_out(world)
+
+
+@api.post("/api/worlds/{world_id}/share/players/remove", response_model=ShareOut)
+def take_player_off(data: PlayerIn, world: World = Depends(get_world)):
+    # a lock, so the last player can't be removed while it's being shared
+    with backups.only_job(world):
+        sharing.remove_player(world, data.name)
+    return share_out(world)
 
 
 @api.websocket("/api/worlds/{world_id}/live")

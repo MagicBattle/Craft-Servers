@@ -5,6 +5,7 @@ import Backups from './Backups'
 import Console from './Console'
 import Health from './Health'
 import Landscape from './Landscape'
+import Share from './Share'
 import { useFollow } from './useFollow'
 import { useLive } from './useLive'
 
@@ -118,6 +119,7 @@ export default function WorldPage({ id }: { id: number }) {
               </ul>
             </section>
 
+            <Share worldId={id} online={online} busy={!!busy} />
             <Health worldId={id} online={online} />
             <Console worldId={id} lines={lines} online={online} />
             <Backups worldId={id} status={status} busy={!!busy} run={run} />

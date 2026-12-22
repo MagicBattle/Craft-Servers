@@ -34,6 +34,8 @@ def running(monkeypatch, tmp_path):
     monkeypatch.setattr(servers, "stop", lambda w: ids.discard(w.id))
     monkeypatch.setattr(servers, "delete", lambda w: ids.discard(w.id))
     monkeypatch.setattr(servers, "run_command", lambda w, c: "ok")
+    monkeypatch.setattr(servers, "close_tunnel", lambda w: None)
+    monkeypatch.setattr(servers, "tunnel_address", lambda w: None)
     monkeypatch.setattr(servers, "read_world_files", lambda w: [tar_of({"world/level.dat": "hi"})])
     monkeypatch.setattr(settings, "backup_dir", str(tmp_path / "backups"))
     monkeypatch.setattr(servers, "get_status", lambda w: "online" if w.id in ids else "offline")

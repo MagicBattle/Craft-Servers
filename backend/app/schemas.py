@@ -60,6 +60,20 @@ class CommandOut(BaseModel):
     output: str
 
 
+class PlayerIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    # the only things allowed in a minecraft name, so nothing extra gets into the command
+    name: str = Field(min_length=1, max_length=16, pattern=r"^[A-Za-z0-9_]+$")
+
+
+class ShareOut(BaseModel):
+    # None when it isn't shared
+    address: str | None
+    # who can join. None when the world isn't up, because only minecraft knows
+    players: list[str] | None
+
+
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=32)
     password: str = Field(min_length=1, max_length=128)

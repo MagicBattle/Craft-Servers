@@ -142,7 +142,7 @@ button.quiet { border-color: transparent; color: var(--muted); }
 .chat li { padding: 3px 0; overflow-wrap: anywhere; }
 .chat .join, .chat .leave { color: var(--muted); }
 .chat .death { color: var(--red); }
-.console, .backups, .health { grid-column: 1 / -1; }
+.console, .backups, .health, .share { grid-column: 1 / -1; }
 .log { height: 340px; overflow-y: auto; padding: 12px; background: #141a19; color: #dfe5ee; font: 0.85rem/1.5 ui-monospace, Consolas, monospace; }
 .log p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .log time { color: #8d9a93; }
@@ -161,6 +161,14 @@ button.quiet { border-color: transparent; color: var(--muted); }
 .backup { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .backups .confirm { margin-top: 12px; }
 .backups .actions { flex-wrap: wrap; }
+
+.share h3 { margin: 20px 0 4px; font-size: 1rem; font-weight: 600; }
+.share .address { width: 100%; max-width: 420px; margin-top: 12px; }
+.share ul { max-width: 420px; margin-top: 8px; }
+.share li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 4px 0; border-top: 2px solid var(--line); }
+.share form { display: flex; gap: 8px; max-width: 420px; margin-top: 8px; }
+.share input { flex: 1; min-width: 0; min-height: 42px; padding: 8px 10px; background: var(--ground); border: 2px solid var(--line); }
+.share .error { margin-top: 10px; }
 
 .graphs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 16px; }
 .graph { margin: 0; min-width: 0; }

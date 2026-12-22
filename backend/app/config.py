@@ -7,6 +7,12 @@ class Settings(BaseSettings):
     eula: bool = False
     game_host: str = "127.0.0.1"
     image: str = "itzg/minecraft-server:latest"
+    # sharing goes through pinggy, which only needs normal ssh and no account.
+    # the image is a fixed version, so what runs here never changes by itself
+    tunnel_image: str = (
+        "kroniak/ssh-client@sha256:3aef87e1a00b2ece104c6600fa2635890e92b54ece89a18b720a9caad8193578"
+    )
+    tunnel_server: str = "free.pinggy.io"
     database_url: str = "sqlite:///craft.db"
     backup_dir: str = "backups"
 

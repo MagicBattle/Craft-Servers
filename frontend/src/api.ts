@@ -32,6 +32,11 @@ export interface Health {
   samples: Sample[]
 }
 
+export interface Share {
+  address: string | null // null when it isn't shared
+  players: string[] | null // who can join, null when the world isn't up
+}
+
 export interface Account {
   setup_needed: boolean
   username: string | null // null when this browser isn't logged in
@@ -81,6 +86,13 @@ export const makeBackup = (id: number) => call<Backup[]>('POST', `/worlds/${id}/
 export const restoreBackup = (id: number, name: string) =>
   call<Backup[]>('POST', `/worlds/${id}/backups/${name}/restore`)
 export const getHealth = (id: number) => call<Health>('GET', `/worlds/${id}/health`)
+export const getShare = (id: number) => call<Share>('GET', `/worlds/${id}/share`)
+export const share = (id: number) => call<Share>('POST', `/worlds/${id}/share`)
+export const stopSharing = (id: number) => call<Share>('DELETE', `/worlds/${id}/share`)
+export const addPlayer = (id: number, name: string) =>
+  call<Share>('POST', `/worlds/${id}/share/players`, { name })
+export const removePlayer = (id: number, name: string) =>
+  call<Share>('POST', `/worlds/${id}/share/players/remove`, { name })
 export const deleteWorld = (id: number) => call<void>('DELETE', `/worlds/${id}`)
 export const getAccount = () => call<Account>('GET', '/account')
 export const setUp = (username: string, password: string) =>

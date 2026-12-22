@@ -70,6 +70,7 @@ def check_world(db, world, now):
     status = servers.get_status(world)
     if status in backups.STOPPED:
         timer.forget(world.id)
+        servers.close_tunnel(world)  # if it crashed while it was shared
         return
 
     usage = servers.get_usage(world)
